@@ -25,6 +25,7 @@ from models import (
     ProjectDetailOut,
     ProjectSummaryOut,
     ProjectUpdate,
+    RegenerateProjectRequest,
     StepOut,
     StepUpdate,
     StockCreate,
@@ -520,6 +521,145 @@ async def generate_project(
             ),
         )
         project_id = int(cur.lastrowid)
+
+        conn.executemany(
+            """
+            INSERT INTO project_parts (
+                project_id, part_code, name, wood_type, material,
+                length_mm, width_mm, thickness_mm, quantity,
+                pos_x_mm, pos_y_mm, pos_z_mm,
+                rot_x_deg, rot_y_deg, rot_z_deg, color_hex, is_cut
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+            """,
+            [
+                (
+                    project_id,
+                    p.part_code,
+                    p.name,
+                    p.wood_type,
+                    p.material,
+                    p.length_mm,
+                    p.width_mm,
+                    p.thickness_mm,
+                    p.quantity,
+                    p.pos_x_mm,
+                    p.pos_y_mm,
+                    p.pos_z_mm,
+                    p.rot_x_deg,
+                    p.rot_y_deg,
+                    p.rot_z_deg,
+                    p.color_hex,
+                )
+                for p in plan.parts
+            ],
+        )
+
+        conn.executemany(
+            """
+            INSERT INTO project_hardware (project_id, name, quantity_label, category, is_bought)
+            VALUES (?, ?, ?, ?, 0)
+            """,
+            [
+                (project_id, h.name.strip(), h.quantity_label.strip(), h.category.strip())
+                for h in plan.hardware
+            ],
+        )
+
+        conn.executemany(
+            """
+            INSERT INTO project_steps (
+                project_id, step_order, title, instructions, tools_needed, tips_safety, is_done
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 0)
+            """,
+            [
+                (
+                    project_id,
+                    s.step_order,
+                    s.title.strip(),
+                    s.instructions.strip(),
+                    s.tools_needed.strip(),
+                    s.tips_safety.strip(),
+                )
+                for s in plan.steps
+            ],
+        )
+
+        return _fetch_project_detail(conn, project_id)
+
+
+EXT_TO_MIME: dict[str, str] = {v: k for k, v in ALLOWED_IMAGE_TYPES.items()}
+
+
+@app.post("/api/projects/{project_id}/regenerate", response_model=ProjectDetailOut)
+def regenerate_project(
+    project_id: int,
+    payload: RegenerateProjectRequest,
+) -> ProjectDetailOut:
+    with db_session() as conn:
+        proj = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
+        if not proj:
+            raise HTTPException(status_code=404, detail="Projet introuvable.")
+
+        prev_part_rows = conn.execute(
+            "SELECT * FROM project_parts WHERE project_id = ? ORDER BY id ASC",
+            (project_id,),
+        ).fetchall()
+        tool_rows = conn.execute("SELECT * FROM tools ORDER BY category, name").fetchall()
+        stock_rows = conn.execute("SELECT * FROM wood_stock ORDER BY id DESC").fetchall()
+
+    owned_tools: list[dict[str, Any]] = [dict(r) for r in tool_rows if r["is_owned"]]
+    unowned_tools: list[dict[str, Any]] = [dict(r) for r in tool_rows if not r["is_owned"]]
+    stock_items: list[dict[str, Any]] = [dict(r) for r in stock_rows]
+    previous_parts: list[dict[str, Any]] = [dict(r) for r in prev_part_rows]
+
+    # Reload saved inspiration photo if present
+    image_bytes: Optional[bytes] = None
+    image_mime_type: Optional[str] = None
+    img_path = proj["inspiration_image_path"]
+    if img_path and str(img_path).startswith("/uploads/"):
+        file_path = UPLOADS_DIR / Path(str(img_path)).name
+        if file_path.exists() and file_path.is_file():
+            try:
+                image_bytes = file_path.read_bytes()
+                image_mime_type = EXT_TO_MIME.get(file_path.suffix.lower(), "image/jpeg")
+            except OSError:
+                image_bytes = None
+
+    try:
+        plan = generate_woodworking_plan(
+            description=proj["description"],
+            target_w_mm=proj["target_w_mm"],
+            target_d_mm=proj["target_d_mm"],
+            target_h_mm=proj["target_h_mm"],
+            material_pref=None,
+            use_stock=payload.use_stock,
+            strict_tools=payload.strict_tools,
+            owned_tools=owned_tools,
+            unowned_tools=unowned_tools,
+            stock_items=stock_items,
+            image_bytes=image_bytes,
+            image_mime_type=image_mime_type,
+            refinement_feedback=payload.feedback,
+            previous_parts=previous_parts,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Erreur lors de la régénération IA Gemini : {exc}",
+        ) from exc
+
+    with db_session() as conn:
+        conn.execute(
+            "UPDATE projects SET title = ?, notes = ? WHERE id = ?",
+            (plan.title, plan.summary_notes, project_id),
+        )
+        conn.execute("DELETE FROM project_parts WHERE project_id = ?", (project_id,))
+        conn.execute("DELETE FROM project_hardware WHERE project_id = ?", (project_id,))
+        conn.execute("DELETE FROM project_steps WHERE project_id = ?", (project_id,))
 
         conn.executemany(
             """

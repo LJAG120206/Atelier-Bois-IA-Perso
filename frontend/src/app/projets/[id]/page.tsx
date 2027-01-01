@@ -11,12 +11,14 @@ import {
   CheckCircle2,
   ClipboardList,
   ListChecks,
+  Loader2,
   Recycle,
   Ruler,
   Save,
   Scissors,
   ShieldAlert,
   ShoppingBag,
+  Sparkles,
   Trash2,
   Wrench,
 } from "lucide-react";
@@ -49,6 +51,12 @@ const STATUS_OPTIONS: { value: ProjectStatus; label: string }[] = [
   { value: "termine", label: "Terminé" },
 ];
 
+const REFINE_CHIPS = [
+  "Compléter toutes les pièces manquantes (traverses, renforts, lattes complètes)",
+  "Corriger l'alignement 3D et la symétrie gauche/droite",
+  "Ajouter les accoudoirs et leurs supports",
+];
+
 export default function ProjectDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
@@ -69,6 +77,11 @@ export default function ProjectDetailPage() {
   const [notesSavedToast, setNotesSavedToast] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+
+  // AI Plan Refinement state
+  const [showRefine, setShowRefine] = useState(false);
+  const [refineFeedback, setRefineFeedback] = useState("");
+  const [regenerating, setRegenerating] = useState(false);
 
   const loadProject = useCallback(async () => {
     if (!projectId) return;
@@ -246,6 +259,33 @@ export default function ProjectDetailPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Impossible de supprimer ce projet.");
       setDeleting(false);
+    }
+  };
+
+  const handleRegenerate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!project || refineFeedback.trim().length < 3 || regenerating) return;
+    setRegenerating(true);
+    setError(null);
+    try {
+      const updated = await api.regenerateProject(project.id, {
+        feedback: refineFeedback.trim(),
+        use_stock: true,
+        strict_tools: true,
+      });
+      setProject(updated);
+      setNotesDraft(updated.notes || "");
+      setRefineFeedback("");
+      setShowRefine(false);
+      loadCutPlan(kerfMm);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Impossible de régénérer le plan avec l'IA."
+      );
+    } finally {
+      setRegenerating(false);
     }
   };
 
@@ -434,7 +474,89 @@ export default function ProjectDetailPage() {
 
       {/* ===================== TAB 1: VUE 3D ===================== */}
       {activeTab === "3d" && (
-        <Viewer3D parts={project.parts} onTogglePartCut={handleTogglePartCut} />
+        <div className="space-y-4">
+          <Viewer3D parts={project.parts} onTogglePartCut={handleTogglePartCut} />
+
+          {/* AI Plan Refinement Card */}
+          <div className="studio-card p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-cedar-soft border border-cedar-border text-cedar flex items-center justify-center shrink-0">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-semibold text-ink">
+                    Un doute sur la 3D ou une pièce manquante ?
+                  </h2>
+                  <p className="text-xs text-ink-muted">
+                    Demandez à l&apos;IA de corriger l&apos;alignement ou d&apos;ajouter des
+                    éléments en gardant votre photo et vos cotes.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRefine((v) => !v)}
+                className="btn-secondary text-xs py-2"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-cedar" />
+                <span>{showRefine ? "Fermer" : "Corriger / Affiner le plan"}</span>
+              </button>
+            </div>
+
+            {showRefine && (
+              <form onSubmit={handleRegenerate} className="space-y-3 pt-2 border-t border-birch-200">
+                <div className="flex flex-wrap gap-1.5">
+                  {REFINE_CHIPS.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      disabled={regenerating}
+                      onClick={() =>
+                        setRefineFeedback((prev) =>
+                          prev.trim() ? `${prev.trim()}. ${chip}` : chip
+                        )
+                      }
+                      className="rounded-full bg-birch-100 border border-birch-300 px-3 py-1 text-[11px] font-medium text-ink-soft hover:border-cedar hover:text-cedar transition-colors text-left"
+                    >
+                      + {chip}
+                    </button>
+                  ))}
+                </div>
+
+                <textarea
+                  rows={3}
+                  value={refineFeedback}
+                  onChange={(e) => setRefineFeedback(e.target.value)}
+                  disabled={regenerating}
+                  placeholder="Ex : Il manque les accoudoirs, ajoute 6 lattes sur l'assise et 5 sur le dossier, et relie bien les pieds avant/arrière avec des traverses..."
+                  className="studio-input text-xs leading-relaxed resize-y"
+                  required
+                />
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={regenerating || refineFeedback.trim().length < 3}
+                    className="btn-primary text-xs py-2.5"
+                  >
+                    {regenerating ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Recalcul du plan 3D...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4" />
+                        <span>Régénérer le plan corrigé</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
       )}
 
       {/* ===================== TAB 2: FICHE DE DÉBIT ===================== */}

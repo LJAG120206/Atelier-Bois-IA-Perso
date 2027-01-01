@@ -298,6 +298,16 @@ export const api = {
       body: formData,
     }),
 
+  regenerateProject: (
+    projectId: number | string,
+    payload: { feedback: string; use_stock?: boolean; strict_tools?: boolean }
+  ) =>
+    request<ProjectDetail>(`/api/projects/${projectId}/regenerate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
   // Toggles
   togglePartCut: (projectId: number | string, partId: number, is_cut: boolean) =>
     request<ProjectPart>(`/api/projects/${projectId}/parts/${partId}`, {

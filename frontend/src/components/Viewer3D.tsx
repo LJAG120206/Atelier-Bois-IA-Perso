@@ -247,7 +247,7 @@ export function Viewer3D({ parts, onTogglePartCut }: Viewer3DProps) {
         part.pos_z_mm / 1000
       );
       group.position.copy(basePos);
-      group.rotation.order = "XYZ";
+      group.rotation.order = "YXZ";
       group.rotation.set(
         THREE.MathUtils.degToRad(part.rot_x_deg || 0),
         THREE.MathUtils.degToRad(part.rot_y_deg || 0),

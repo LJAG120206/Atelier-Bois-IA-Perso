@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from typing import Any, Optional
@@ -14,6 +15,57 @@ from models import GeminiPart, GeminiProjectPlan
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def _rotate_yxz(
+    vx: float, vy: float, vz: float, rx_deg: float, ry_deg: float, rz_deg: float
+) -> tuple[float, float, float]:
+    """Apply Three.js Euler(rx, ry, rz, order='YXZ') => R = Ry * Rx * Rz."""
+    rx = math.radians(rx_deg)
+    ry = math.radians(ry_deg)
+    rz = math.radians(rz_deg)
+
+    # 1. Rz
+    cz, sz = math.cos(rz), math.sin(rz)
+    x1 = vx * cz - vy * sz
+    y1 = vx * sz + vy * cz
+    z1 = vz
+
+    # 2. Rx
+    cx, sx = math.cos(rx), math.sin(rx)
+    x2 = x1
+    y2 = y1 * cx - z1 * sx
+    z2 = y1 * sx + z1 * cx
+
+    # 3. Ry
+    cy, sy = math.cos(ry), math.sin(ry)
+    x3 = x2 * cy + z2 * sy
+    y3 = y2
+    z3 = -x2 * sy + z2 * cy
+
+    return (x3, y3, z3)
+
+
+def _part_world_bbox(part: GeminiPart) -> tuple[float, float, float, float, float, float]:
+    """Return exact world-space AABB (min_x, max_x, min_y, max_y, min_z, max_z) for a part."""
+    hx = part.length_mm / 2.0
+    hy = part.thickness_mm / 2.0
+    hz = part.width_mm / 2.0
+
+    xs: list[float] = []
+    ys: list[float] = []
+    zs: list[float] = []
+    for sx in (-hx, hx):
+        for sy in (-hy, hy):
+            for sz in (-hz, hz):
+                rx, ry, rz = _rotate_yxz(
+                    sx, sy, sz, part.rot_x_deg, part.rot_y_deg, part.rot_z_deg
+                )
+                xs.append(part.pos_x_mm + rx)
+                ys.append(part.pos_y_mm + ry)
+                zs.append(part.pos_z_mm + rz)
+
+    return (min(xs), max(xs), min(ys), max(ys), min(zs), max(zs))
 
 
 def _build_system_instruction(
@@ -57,46 +109,68 @@ STOCK DE CHUTES DISPONIBLE EN ATELIER (À RÉUTILISER EN PRIORITÉ) :
 Lorsque c'est structurellement pertinent, reprends EXACTEMENT le même nom de matériau (champ `material`) et la même épaisseur (`thickness_mm`) que ces chutes pour que l'optimiseur de découpe puisse les exploiter automatiquement !
 """
     else:
-        stock_section = "\nL'utilisateur ne demande pas de réutiliser de chutes existantes : propose des matériaux standards cohérents (ex: Contreplaqué bouleau 18 mm, Chêne massif 20 mm, Pin massif 18 mm, tasseaux Pin 45×45 mm).\n"
+        stock_section = "\nL'utilisateur ne demande pas de réutiliser de chutes existantes : propose des matériaux standards cohérents (ex: Contreplaqué bouleau 18 mm, Chêne massif 22 mm, Pin massif 22 mm, tasseaux Pin 45×45 mm ou 60×40 mm).\n"
 
     return f"""Tu es un maître ébéniste, menuisier concepteur et ingénieur CAO 3D.
-Ta mission est de concevoir un plan de fabrication complet, réaliste, rigoureusement coté en millimètres (mm) et directement fabricable dans un atelier personnel, entièrement en FRANÇAIS.
+Ta mission est de concevoir un plan de fabrication 100% COMPLET, MÉCANIQUEMENT SOLIDE, SYMÉTRIQUE, rigoureusement coté en millimètres (mm) et directement fabricable dans un atelier personnel, entièrement en FRANÇAIS.
 
 OUTILS POSSÉDÉS PAR L'UTILISATEUR (is_owned = 1) :
 {owned_lines}
 {unowned_section}
 {stock_section}
 
-RÈGLES GÉOMÉTRIQUES 3D STRICTES (POUR LE RENDU THREE.JS) :
-1. Toutes les cotes (`length_mm`, `width_mm`, `thickness_mm`, `pos_x_mm`, `pos_y_mm`, `pos_z_mm`) sont en MILLIMÈTRES (mm).
-2. Chaque pièce physique individuelle doit être une entrée DISTINCTE avec `quantity = 1` et un `part_code` unique (ex: `P1a`, `P1b`, `P1c`, `P1d` pour 4 pieds ou `M1`, `M2` pour 2 montants). Ne regroupe JAMAIS plusieurs pièces symétriques sous `quantity > 1`.
-3. Repère Three.js :
-   - Axe Y : VERTICAL vers le haut (`Y = 0` correspond au SOL). Aucune pièce ne doit descendre sous `Y = 0`.
-   - Axe X : LARGEUR du meuble, centré en `X = 0` (de `-target_w_mm/2` à `+target_w_mm/2`).
-   - Axe Z : PROFONDEUR du meuble, centré en `Z = 0` (de `-target_d_mm/2` à `+target_d_mm/2`, face avant vers `+Z`).
-   - `(pos_x_mm, pos_y_mm, pos_z_mm)` est le CENTRE GÉOMÉTRIQUE de la boîte.
-4. Convention de boîte locale dans Three.js :
-   Dans le viewer 3D, chaque pièce est créée comme une boîte de dimensions locales `(X = length_mm, Y = thickness_mm, Z = width_mm)` puis tournée par `(rot_x_deg, rot_y_deg, rot_z_deg)` (ordre XYZ) :
-   - Plateau / étagère horizontale : `rot_x_deg=0, rot_y_deg=0, rot_z_deg=0`. Exemple : plateau 1200×600×24 mm posé au sommet d'une table de 750 mm -> `length_mm=1200, width_mm=600, thickness_mm=24, pos_x_mm=0, pos_y_mm=738, pos_z_mm=0`.
-   - Montant vertical gauche/droit (paroi latérale) : `rot_z_deg=90, rot_x_deg=0, rot_y_deg=0`. Sa `length_mm` devient sa hauteur verticale (Y), sa `thickness_mm` son épaisseur sur X, et sa `width_mm` sa profondeur sur Z. Exemple : montant hauteur 720, profondeur 350, épaisseur 18 mm -> `pos_y_mm=360`, `pos_x_mm=±(W/2 - 9)`.
-   - Fond vertical (panneau arrière) : `rot_x_deg=90, rot_y_deg=0, rot_z_deg=0`. Sa `length_mm` est sa largeur sur X, sa `width_mm` devient sa hauteur sur Y, et sa `thickness_mm` son épaisseur sur Z.
-   - Pied vertical (`wood_type="tasseau"`) : `length_mm` = hauteur du pied (ex: 726), `width_mm` = 45, `thickness_mm` = 45, `rot_z_deg=90`, `pos_y_mm = 726 / 2 = 363`.
-   - Traverse horizontale le long de X : `rot_x_deg=0, rot_y_deg=0, rot_z_deg=0` (ou `rot_x_deg=90` si posée sur chant pour plus de rigidité).
-   - Traverse horizontale le long de Z (profondeur) : `rot_y_deg=90` (et `rot_x_deg=90` si posée sur chant).
-5. Cohérence mécanique absolue :
-   - Vérifie les soustractions d'épaisseurs (ex: si un plateau de 20 mm repose sur des montants pour une hauteur totale de 800 mm, les montants mesurent 780 mm et ont `pos_y_mm = 390`).
-   - Les pièces ne doivent PAS se chevaucher ni flotter dans le vide.
-   - Utilise des noms de matériaux strictement identiques entre pièces du même bois (ex: toujours `"Contreplaqué bouleau"` plutôt que varier `"CP bouleau"` / `"Bouleau"`) afin d'optimiser les plans de découpe.
-   - Donne des `color_hex` bois réalistes et nuancés (ex: `#D7B38C`, `#C49363`, `#A9744F`, `#E5CCA8`, `#8B5E3C`) pour distinguer subtilement les éléments dans la vue 3D.
-6. Étapes de fabrication :
-   - De 5 à 9 étapes claires, numérotées, réalistes (débit, traçage, perçage/usinage, montage à blanc, collage/assemblage, ponçage, finition).
-   - `tools_needed` : liste d'outils séparés par des virgules.
-   - `tips_safety` : vrai conseil de précision + sécurité (EPI, sens de coupe, maintien serre-joints).
+RÈGLES DE COMPLÉTUDE & DE SYMÉTRIE (CRITIQUE — AUCUNE PIÈCE NE DOIT MANQUER) :
+1. Avant de générer `parts`, remplis `geometry_audit` en listant TOUS les sous-ensembles nécessaires :
+   - Structure porteuse complète (pieds avant gauche/droit, pieds arrière gauche/droit ou piètement latéral gauche/droit complet).
+   - Traverses et entretoises structurelles (avant, arrière, latérales hautes et basses) empêchant tout jeu ou écartement.
+   - Surface principale complète : pour un fauteuil/chaise/banc à lattes, génère TOUTES les lattes individuelles espacées régulièrement (ex: 5 à 7 lattes d'assise, 4 à 6 lattes de dossier), JAMAIS seulement 2 ou 3 lattes flottantes ni un bloc décalé !
+   - Éléments complémentaires : accoudoirs gauche & droit + leurs supports si présents sur la photo ou typiques d'un fauteuil ; montants de dossier gauche & droit ; étagères, côtés et fond pour un meuble de rangement.
+2. SYMÉTRIE PARFAITE GAUCHE / DROITE :
+   - Pour toute paire gauche/droite (ex: pied avant gauche et pied avant droit, montant gauche et montant droit, accoudoir gauche et accoudoir droit), leurs coordonnées DOIVENT être strictement symétriques : `pos_x_mm = -X` et `pos_x_mm = +X`, avec EXACTEMENT les mêmes `pos_y_mm`, `pos_z_mm`, `length_mm`, `width_mm`, `thickness_mm`, `rot_x_deg`, `rot_y_deg`, `rot_z_deg` !
+   - Toute pièce centrée (plateau, traverse horizontale, latte d'assise, latte de dossier) DOIT avoir `pos_x_mm = 0` !
+3. Chaque pièce physique individuelle est une entrée DISTINCTE avec `quantity = 1` et un `part_code` unique (ex: `P1a`, `P1b`, `L1`..`L6`, `D1`..`D5`). Ne regroupe JAMAIS plusieurs pièces sous `quantity > 1`.
+
+RÈGLES GÉOMÉTRIQUES 3D STRICTES (THREE.JS — ORDRE DE ROTATION EULER `YXZ` : R = Ry · Rx · Rz) :
+- Axe Y : VERTICAL vers le haut (`Y = 0` = SOL). Le point le plus bas du meuble repose sur `Y = 0`.
+- Axe X : LARGEUR (gauche = `-X`, droite = `+X`, centré en `X = 0`).
+- Axe Z : PROFONDEUR (avant/face = `+Z`, arrière/dos = `-Z`, centré en `Z = 0`).
+- `(pos_x_mm, pos_y_mm, pos_z_mm)` est le CENTRE GÉOMÉTRIQUE de la boîte.
+- Chaque boîte a ses dimensions locales `(X = length_mm, Y = thickness_mm, Z = width_mm)` puis subit `Rz`, puis `Rx`, puis `Ry` (`order = "YXZ"`).
+
+TABLE DE RÉFÉRENCE DES ROTATIONS EXACTES (UTILISE UNIQUEMENT CES CONVENTIONS) :
+1. **Planche / plateau / latte d'assise horizontale** (longueur selon X, largeur selon Z, épaisseur selon Y) :
+   `rot_x_deg = 0, rot_y_deg = 0, rot_z_deg = 0`.
+2. **Latte d'assise inclinée vers l'arrière de β°** (avant `+Z` plus haut, arrière `-Z` plus bas, longueur selon X) :
+   `rot_x_deg = -β, rot_y_deg = 0, rot_z_deg = 0` (ex: `rot_x_deg = -10`).
+3. **Panneau latéral / montant vertical droit** (longueur = hauteur sur Y, largeur = profondeur sur Z, épaisseur sur X) :
+   `rot_x_deg = 0, rot_y_deg = 0, rot_z_deg = 90`.
+4. **Pied vertical droit** (`wood_type = "tasseau"`, `length_mm` = hauteur) :
+   `rot_x_deg = 0, rot_y_deg = 0, rot_z_deg = 90`, avec `pos_y_mm = length_mm / 2`.
+5. **Montant de dossier ou pied incliné de α° vers l'arrière (`-Z`)** dans le plan Y-Z (ex: dossier incliné à 20° vers l'arrière) :
+   `rot_x_deg = -α, rot_y_deg = 0, rot_z_deg = 90` (ex: `rot_x_deg = -20, rot_y_deg = 0, rot_z_deg = 90`).
+   Le sommet se déplace en `+Y = +(L/2)*cos(α)` et `-Z = -(L/2)*sin(α)` par rapport au centre !
+6. **Pied avant incliné de α° vers l'avant (`+Z`)** dans le plan Y-Z :
+   `rot_x_deg = +α, rot_y_deg = 0, rot_z_deg = 90`.
+7. **Panneau arrière vertical ou latte de dossier verticale** (longueur selon X, largeur = hauteur sur Y, épaisseur sur Z) :
+   `rot_x_deg = 90, rot_y_deg = 0, rot_z_deg = 0`.
+8. **Latte de dossier inclinée de α° vers l'arrière** (parallèle aux montants de dossier à `rot_x_deg = -α, rot_z_deg = 90`, longueur horizontale selon X, `pos_x_mm = 0`) :
+   `rot_x_deg = 90 - α, rot_y_deg = 0, rot_z_deg = 0` (ex: pour α=20° → `rot_x_deg = 70, rot_y_deg = 0, rot_z_deg = 0`).
+   Les lattes successives le long du dossier montent de `ΔY = pas * cos(α)` et reculent de `ΔZ = -pas * sin(α)` !
+9. **Traverse / accoudoir horizontal selon la profondeur Z** (longueur selon Z, largeur selon X, épaisseur selon Y) :
+   `rot_x_deg = 0, rot_y_deg = 90, rot_z_deg = 0`.
+10. **Longeron / rail d'assise selon Z incliné vers l'arrière de β°** (avant `+Z` plus haut, arrière `-Z` plus bas) :
+   `rot_x_deg = 0, rot_y_deg = 90, rot_z_deg = -β` (ex: `rot_z_deg = -10`).
+
+COHÉRENCE & FINITION :
+- Vérifie que chaque pièce touche réellement son support (pas de flottement dans le vide, pas de décalage latéral involontaire).
+- Utilise des noms de matériaux strictement identiques entre pièces du même bois afin d'optimiser les plans de découpe.
+- Donne des `color_hex` bois réalistes et nuancés (ex: `#C89B6E`, `#B68456`, `#D8B58E`, `#9C6B43`).
+- Produis 6 à 9 étapes claires, numérotées, avec outils autorisés et conseils sécurité atelier.
 """
 
 
 def _sanitize_plan(plan: GeminiProjectPlan) -> GeminiProjectPlan:
-    """Normalize Gemini output so every part has valid dimensions, hex color, and quantity=1."""
+    """Normalize Gemini output, enforce quantity=1, and auto-ground/center the 3D bounding box."""
     sanitized_parts: list[GeminiPart] = []
     seen_codes: set[str] = set()
 
@@ -110,9 +184,6 @@ def _sanitize_plan(plan: GeminiProjectPlan) -> GeminiProjectPlan:
         width = max(5.0, round(float(part.width_mm), 1))
         thickness = max(2.0, round(float(part.thickness_mm), 1))
 
-        # Ensure length >= width for panels and bars (keep thickness as thickness)
-        # Only swap length/width if clearly inverted AND no rotation conflict? Keep Gemini's
-        # axis convention intact for 3D accuracy, just ensure positive sane numbers.
         for sub_idx in range(qty):
             base_code = (part.part_code or f"P{idx}").strip()
             code = base_code if qty == 1 else f"{base_code}{chr(97 + sub_idx)}"
@@ -125,13 +196,13 @@ def _sanitize_plan(plan: GeminiProjectPlan) -> GeminiProjectPlan:
                     part_code=code,
                     name=part.name.strip() or f"Pièce {code}",
                     wood_type=part.wood_type,
-                    material=part.material.strip() or "Contreplaqué bouleau",
+                    material=part.material.strip() or "Bois massif",
                     length_mm=length,
                     width_mm=width,
                     thickness_mm=thickness,
                     quantity=1,
                     pos_x_mm=round(float(part.pos_x_mm), 1),
-                    pos_y_mm=max(0.0, round(float(part.pos_y_mm), 1)),
+                    pos_y_mm=round(float(part.pos_y_mm), 1),
                     pos_z_mm=round(float(part.pos_z_mm), 1),
                     rot_x_deg=round(float(part.rot_x_deg), 1),
                     rot_y_deg=round(float(part.rot_y_deg), 1),
@@ -140,12 +211,31 @@ def _sanitize_plan(plan: GeminiProjectPlan) -> GeminiProjectPlan:
                 )
             )
 
+    # Auto-ground (min_y -> 0) and auto-center (X and Z around 0) using exact YXZ rotated AABB
+    if sanitized_parts:
+        bboxes = [_part_world_bbox(p) for p in sanitized_parts]
+        global_min_x = min(b[0] for b in bboxes)
+        global_max_x = max(b[1] for b in bboxes)
+        global_min_y = min(b[2] for b in bboxes)
+        global_min_z = min(b[4] for b in bboxes)
+        global_max_z = max(b[5] for b in bboxes)
+
+        shift_x = -(global_min_x + global_max_x) / 2.0
+        shift_y = -global_min_y
+        shift_z = -(global_min_z + global_max_z) / 2.0
+
+        for p in sanitized_parts:
+            p.pos_x_mm = round(p.pos_x_mm + shift_x, 1)
+            p.pos_y_mm = round(p.pos_y_mm + shift_y, 1)
+            p.pos_z_mm = round(p.pos_z_mm + shift_z, 1)
+
     sorted_steps = sorted(plan.steps, key=lambda s: s.step_order)
     for new_order, step in enumerate(sorted_steps, start=1):
         step.step_order = new_order
 
     return GeminiProjectPlan(
         title=plan.title.strip() or "Nouveau projet bois",
+        geometry_audit=plan.geometry_audit.strip(),
         summary_notes=plan.summary_notes.strip(),
         target_w_mm=max(50.0, round(float(plan.target_w_mm), 1)),
         target_d_mm=max(50.0, round(float(plan.target_d_mm), 1)),
@@ -169,8 +259,10 @@ def generate_woodworking_plan(
     stock_items: list[dict[str, Any]],
     image_bytes: Optional[bytes] = None,
     image_mime_type: Optional[str] = None,
+    refinement_feedback: Optional[str] = None,
+    previous_parts: Optional[list[dict[str, Any]]] = None,
 ) -> GeminiProjectPlan:
-    """Call Gemini (google-genai) with structured JSON output to generate a full furniture plan."""
+    """Call Gemini (google-genai) with structured JSON output to generate or refine a furniture plan."""
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError(
@@ -204,6 +296,27 @@ def generate_woodworking_plan(
         else "Préférence matériau : au mieux selon l'esthétique, la solidité et le stock disponible."
     )
 
+    refinement_block = ""
+    if refinement_feedback and refinement_feedback.strip():
+        prev_lines = ""
+        if previous_parts:
+            prev_lines = "\n".join(
+                f"- {p['part_code']} ({p['name']}) : {p['length_mm']:g}×{p['width_mm']:g}×{p['thickness_mm']:g} mm "
+                f"@ pos=({p['pos_x_mm']:g},{p['pos_y_mm']:g},{p['pos_z_mm']:g}) rot=({p['rot_x_deg']:g},{p['rot_y_deg']:g},{p['rot_z_deg']:g})"
+                for p in previous_parts[:40]
+            )
+        refinement_block = f"""
+
+DEMANDE DE CORRECTION / AFFINEMENT SUR UN PLAN PRÉCÉDENT :
+L'utilisateur a inspecté le rendu 3D précédent et demande les corrections suivantes :
+\"\"\"{refinement_feedback.strip()}\"\"\"
+
+Liste des pièces de la version précédente (à corriger, compléter et réaligner proprement) :
+{prev_lines or "(aucune)"}
+
+Reconstruis un plan 100% complet, symétrique et géométriquement exact répondant à toutes ces remarques.
+"""
+
     user_prompt = f"""Conçois le plan complet de fabrication pour le projet suivant :
 
 DESCRIPTION DU MEUBLE :
@@ -215,9 +328,9 @@ DIMENSIONS CIBLES :
 {material_str}
 Réutiliser le stock de chutes en priorité : {"OUI" if use_stock else "NON"}
 Limiter strictement aux outils possédés : {"OUI" if strict_tools else "NON"}
-{"Une photo d'inspiration est jointe : inspire-toi fidèlement de sa silhouette, de ses proportions et de son style tout en respectant les dimensions cibles et mes outils." if image_bytes else ""}
-
-Retourne UNIQUEMENT l'objet JSON conforme au schéma demandé."""
+{"Une photo d'inspiration est jointe : reproduis fidèlement TOUS les éléments visibles (piètement complet, traverses, toutes les lattes d'assise et de dossier, accoudoirs si visibles, proportions) en respectant les dimensions cibles et mes outils." if image_bytes else ""}
+{refinement_block}
+Retourne UNIQUEMENT l'objet JSON conforme au schéma demandé, avec `geometry_audit` détaillé puis la liste complète et symétrique de toutes les `parts`."""
 
     contents: list[Any] = [user_prompt]
     if image_bytes and image_mime_type:
@@ -235,7 +348,8 @@ Retourne UNIQUEMENT l'objet JSON conforme au schéma demandé."""
             system_instruction=system_instruction,
             response_mime_type="application/json",
             response_schema=GeminiProjectPlan,
-            temperature=0.3,
+            temperature=0.2,
+            max_output_tokens=16384,
         ),
     )
 

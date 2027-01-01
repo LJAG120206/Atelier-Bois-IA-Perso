@@ -186,6 +186,16 @@ class GeminiStep(BaseModel):
 
 class GeminiProjectPlan(BaseModel):
     title: str = Field(..., description="Titre court et évocateur du meuble en français.")
+    geometry_audit: str = Field(
+        ...,
+        description=(
+            "Avant de lister les pièces, détaille obligatoirement : "
+            "1) tous les sous-ensembles nécessaires pour un meuble 100% complet et solide "
+            "(piètement gauche/droit, traverses/renforts, assise/plateau, dossier/montants, accoudoirs si présents), "
+            "2) le nombre exact de pièces par sous-ensemble et leur symétrie gauche/droite (-X / +X), "
+            "3) les angles et coordonnées clés (sol Y=0, hauteur d'assise/plateau, inclinaisons)."
+        ),
+    )
     summary_notes: str = Field(..., description="Résumé technique : choix des assemblages, astuces de réutilisation des chutes et finition conseillée.")
     target_w_mm: float = Field(..., description="Largeur hors-tout finale du meuble en mm.")
     target_d_mm: float = Field(..., description="Profondeur hors-tout finale du meuble en mm.")
@@ -193,6 +203,17 @@ class GeminiProjectPlan(BaseModel):
     parts: list[GeminiPart] = Field(..., description="Liste complète de chaque pièce individuelle en bois avec coordonnées 3D précises.")
     hardware: list[GeminiHardware] = Field(..., description="Liste de la quincaillerie et des produits de finition nécessaires.")
     steps: list[GeminiStep] = Field(..., description="Étapes de fabrication ordonnées du débit jusqu'à la finition.")
+
+
+class RegenerateProjectRequest(BaseModel):
+    feedback: str = Field(
+        ...,
+        min_length=3,
+        max_length=2000,
+        description="Corrections ou pièces manquantes à intégrer lors de la régénération du plan.",
+    )
+    use_stock: bool = True
+    strict_tools: bool = True
 
 
 # ---------------------------------------------------------------------------
