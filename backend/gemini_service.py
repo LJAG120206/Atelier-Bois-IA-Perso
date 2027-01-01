@@ -12,7 +12,7 @@ from google.genai import types
 
 from models import GeminiPart, GeminiProjectPlan
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
 
