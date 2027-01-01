@@ -742,24 +742,70 @@ export default function ProjectDetailPage() {
           </section>
 
           {/* Quincaillerie & consommables */}
-          <section className="lg:col-span-6 studio-card p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-birch-200 pb-3">
-              <div>
-                <h2 className="font-display text-xl font-semibold text-ink">
-                  Quincaillerie &amp; Finition
-                </h2>
-                <p className="text-xs text-ink-muted">
-                  Cochez vos articles en magasin de bricolage
+          <section className="lg:col-span-6 space-y-4">
+            {/* Calcul deterministe surface bois & finition */}
+            {cutPlan?.finish_estimate && (
+              <div className="studio-card p-4 sm:p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display text-base font-semibold text-ink">
+                    Calcul surface &amp; finition
+                  </h3>
+                  <span
+                    className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                      cutPlan.finish_estimate.is_outdoor
+                        ? "bg-brass-soft border-brass-border text-brass"
+                        : "bg-birch-100 border-birch-300 text-ink-soft"
+                    }`}
+                  >
+                    {cutPlan.finish_estimate.is_outdoor ? "Usage extérieur" : "Usage intérieur"}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="rounded-xl bg-birch-100 border border-birch-200 p-2.5">
+                    <div className="font-mono text-base font-bold text-ink">
+                      {cutPlan.finish_estimate.total_wood_area_m2} m²
+                    </div>
+                    <div className="text-[11px] text-ink-muted">Surface 6 faces</div>
+                  </div>
+                  <div className="rounded-xl bg-birch-100 border border-birch-200 p-2.5">
+                    <div className="font-mono text-base font-bold text-cedar">
+                      {cutPlan.finish_estimate.recommended_finish_liters} L
+                    </div>
+                    <div className="text-[11px] text-ink-muted">Finition (2 couches)</div>
+                  </div>
+                  <div className="rounded-xl bg-birch-100 border border-birch-200 p-2.5">
+                    <div className="font-mono text-base font-bold text-pine">
+                      ×{cutPlan.finish_estimate.recommended_sanding_sheets}
+                    </div>
+                    <div className="text-[11px] text-ink-muted">Abrasifs / grain</div>
+                  </div>
+                </div>
+
+                <p className="text-xs text-ink-soft leading-relaxed">
+                  {cutPlan.finish_estimate.environment_note}
                 </p>
               </div>
-              <span className="font-mono text-xs font-semibold rounded-lg bg-pine-soft border border-pine-border text-pine px-2.5 py-1">
-                {hwBoughtCount}/{project.hardware.length} achetés
-              </span>
-            </div>
+            )}
 
-            {project.hardware.length === 0 ? (
-              <p className="text-xs text-ink-muted">Aucune quincaillerie listée.</p>
-            ) : (
+            <div className="studio-card p-5 space-y-4">
+              <div className="flex items-center justify-between border-b border-birch-200 pb-3">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-ink">
+                    Quincaillerie &amp; Finition
+                  </h2>
+                  <p className="text-xs text-ink-muted">
+                    Quantités calculées par jonction (+15 % de marge)
+                  </p>
+                </div>
+                <span className="font-mono text-xs font-semibold rounded-lg bg-pine-soft border border-pine-border text-pine px-2.5 py-1">
+                  {hwBoughtCount}/{project.hardware.length} achetés
+                </span>
+              </div>
+
+              {project.hardware.length === 0 ? (
+                <p className="text-xs text-ink-muted">Aucune quincaillerie listée.</p>
+              ) : (
               <ul className="divide-y divide-birch-200/80">
                 {project.hardware.map((hw) => (
                   <li key={hw.id} className="py-3 first:pt-0 last:pb-0">
@@ -797,6 +843,7 @@ export default function ProjectDetailPage() {
                 ))}
               </ul>
             )}
+            </div>
           </section>
         </div>
       )}

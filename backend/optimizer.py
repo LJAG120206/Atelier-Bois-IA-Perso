@@ -21,6 +21,7 @@ from models import (
     BoardLayout2D,
     CutPlanGroup,
     CutPlanResponse,
+    FinishEstimate,
     PlacedPart1D,
     PlacedPart2D,
     PurchaseItem,
@@ -553,13 +554,81 @@ def _pack_1d_group(
     return result
 
 
+OUTDOOR_HINTS = (
+    "jardin",
+    "exterieur",
+    "extérieur",
+    "terrasse",
+    "balcon",
+    "pergola",
+    "piscine",
+    "pluie",
+    "salle de bain",
+    "humide",
+    "potager",
+    "transat",
+    "adirondack",
+)
+
+COMMERCIAL_FINISH_TINS_L = (0.25, 0.5, 0.75, 1.0, 2.5, 5.0)
+
+
+def _compute_finish_estimate(
+    parts: list[PartItem],
+    project_text: str = "",
+) -> FinishEstimate:
+    """Compute exact total developable wood surface (all 6 faces), finish volume, and sanding consumables."""
+    total_area_mm2 = sum(
+        2.0
+        * (
+            p.length_mm * p.width_mm
+            + p.length_mm * p.thickness_mm
+            + p.width_mm * p.thickness_mm
+        )
+        for p in parts
+    )
+    total_area_m2 = round(total_area_mm2 / 1_000_000.0, 2)
+
+    # 2 coats at ~10 m²/L coverage + 15% workshop margin, snapped to standard retail can sizes
+    raw_liters = (total_area_m2 * 2.0 / 10.0) * 1.15
+    rec_liters = COMMERCIAL_FINISH_TINS_L[-1]
+    for tin in COMMERCIAL_FINISH_TINS_L:
+        if raw_liters <= tin + 1e-6:
+            rec_liters = tin
+            break
+    if raw_liters > COMMERCIAL_FINISH_TINS_L[-1]:
+        rec_liters = round(math.ceil(raw_liters), 1)
+    if total_area_m2 <= 0:
+        rec_liters = 0.0
+
+    # ~1 sanding sheet/disc per 1.2 m² per grit (min 2 sheets per grit when parts exist)
+    sanding_sheets = max(2, int(math.ceil(total_area_m2 / 1.2))) if parts else 0
+
+    low_text = (project_text or "").lower()
+    is_outdoor = any(kw in low_text for kw in OUTDOOR_HINTS)
+    env_note = (
+        "Usage extérieur détecté : privilégiez visserie Inox A2/A4, colle bois extérieure D4 et saturateur anti-UV."
+        if is_outdoor
+        else "Usage intérieur : huile dure, vernis ou cire (2 couches) + colle bois D2/D3."
+    )
+
+    return FinishEstimate(
+        total_wood_area_m2=total_area_m2,
+        recommended_finish_liters=rec_liters,
+        recommended_sanding_sheets=sanding_sheets,
+        is_outdoor=is_outdoor,
+        environment_note=env_note,
+    )
+
+
 def optimize_cut_plan(
     project_id: int,
     raw_parts: list[dict[str, Any]],
     raw_stock: list[dict[str, Any]],
     kerf_mm: float = 3.0,
+    project_text: str = "",
 ) -> CutPlanResponse:
-    """Compute complete 1D/2D cutting plans, stock reuse, shopping list, and waste metrics."""
+    """Compute complete 1D/2D cutting plans, stock reuse, shopping list, waste metrics, and finish estimate."""
     safe_kerf = max(0.0, min(float(kerf_mm), 20.0))
 
     # Expand parts by quantity
@@ -794,6 +863,7 @@ def optimize_cut_plan(
 
     reused_list = list(reused_agg.values())
     buy_list = list(purchase_agg.values())
+    finish_estimate = _compute_finish_estimate(expanded_parts, project_text=project_text)
 
     return CutPlanResponse(
         project_id=project_id,
@@ -806,4 +876,5 @@ def optimize_cut_plan(
         reused_stock=reused_list,
         boards_to_buy=buy_list,
         unplaced_parts=unplaced_out,
+        finish_estimate=finish_estimate,
     )

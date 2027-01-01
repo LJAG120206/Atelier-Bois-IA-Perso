@@ -783,7 +783,9 @@ def get_project_cut_plan(
     kerf_mm: float = Query(3.0, ge=0.0, le=20.0),
 ) -> CutPlanResponse:
     with db_session() as conn:
-        proj = conn.execute("SELECT id FROM projects WHERE id = ?", (project_id,)).fetchone()
+        proj = conn.execute(
+            "SELECT id, title, description FROM projects WHERE id = ?", (project_id,)
+        ).fetchone()
         if not proj:
             raise HTTPException(status_code=404, detail="Projet introuvable.")
 
@@ -798,4 +800,5 @@ def get_project_cut_plan(
         raw_parts=[dict(r) for r in part_rows],
         raw_stock=[dict(r) for r in stock_rows],
         kerf_mm=kerf_mm,
+        project_text=f"{proj['title']} {proj['description']}",
     )

@@ -180,6 +180,14 @@ export interface UnplacedPart {
   reason: string;
 }
 
+export interface FinishEstimate {
+  total_wood_area_m2: number;
+  recommended_finish_liters: number;
+  recommended_sanding_sheets: number;
+  is_outdoor: boolean;
+  environment_note: string;
+}
+
 export interface CutPlanResponse {
   project_id: number;
   kerf_mm: number;
@@ -191,6 +199,7 @@ export interface CutPlanResponse {
   reused_stock: ReusedStockItem[];
   boards_to_buy: PurchaseItem[];
   unplaced_parts: UnplacedPart[];
+  finish_estimate?: FinishEstimate;
 }
 
 export const API_BASE_URL = (

@@ -161,12 +161,42 @@ TABLE DE RÉFÉRENCE DES ROTATIONS EXACTES (UTILISE UNIQUEMENT CES CONVENTIONS) 
 10. **Longeron / rail d'assise selon Z incliné vers l'arrière de β°** (avant `+Z` plus haut, arrière `-Z` plus bas) :
    `rot_x_deg = 0, rot_y_deg = 90, rot_z_deg = -β` (ex: `rot_z_deg = -10`).
 
-COHÉRENCE & FINITION :
+COHÉRENCE, QUINCAILLERIE CALCULÉE & FINITION (OBLIGATOIRE) :
+- Remplis obligatoirement `hardware_audit` AVANT `hardware` pour justifier chaque quantité chiffrée :
+  1. **Détection Intérieur vs Extérieur / Humide** : si le meuble est destiné au jardin, terrasse, balcon, extérieur ou pièce humide → utilise EXCLUSIVEMENT de la visserie **Inox A2 (ou A4)** (jamais zinguée/acier standard), de la **colle bois extérieure D4 (ou polyuréthane PU)** et un **saturateur / huile bois extérieur anti-UV**.
+  2. **Dimensionnement exact des vis / boulons selon les épaisseurs (`thickness_mm`)** :
+     - Longueur de vis bois ≈ `2,2 × à 2,5 ×` l'épaisseur de la pièce traversée, sans jamais traverser la pièce réceptrice (ex: latte 20 mm sur tasseau 45 mm → vis `4,5×50 mm` ou `5×50 mm` ; panneau 18 mm sur chant 18 mm → `4×45 mm` ; assemblage structurel de tasseaux 45×45 → `5×70 mm` ou boulons TRCC `M8×80 mm` + rondelles larges + écrous frein).
+     - Précise toujours le diamètre × longueur exact (ex: `Vis bois terrasse Inox A2 5×50 mm empreinte Torx`).
+  3. **Comptage jonction par jonction + 15 % de marge** :
+     - Calcule réellement chaque point de fixation : ex. `2 vis par extrémité × 2 côtés × nb de lattes` + vis de structure / traverses / accoudoirs, puis ajoute `+15 %` de marge et indique le nombre calculé + le conditionnement réaliste (ex: `56 pcs calculées — prévoir boîte de 100`).
+     - N'oublie jamais : colle bois adaptée, tourillons si gabarit possédé, boulonnerie + rondelles si structure porteuse lourde, patins/embouts de pieds, abrasifs (`P80`, `P120`, `P180`), et finition (huile, vernis ou saturateur) avec volume cohérent (`0,5 L`, `0,75 L` ou `1 L`).
 - Vérifie que chaque pièce touche réellement son support (pas de flottement dans le vide, pas de décalage latéral involontaire).
 - Utilise des noms de matériaux strictement identiques entre pièces du même bois afin d'optimiser les plans de découpe.
 - Donne des `color_hex` bois réalistes et nuancés (ex: `#C89B6E`, `#B68456`, `#D8B58E`, `#9C6B43`).
 - Produis 6 à 9 étapes claires, numérotées, avec outils autorisés et conseils sécurité atelier.
 """
+
+
+OUTDOOR_KEYWORDS = (
+    "jardin",
+    "exterieur",
+    "extérieur",
+    "terrasse",
+    "balcon",
+    "pergola",
+    "piscine",
+    "pluie",
+    "salle de bain",
+    "humide",
+    "potager",
+    "transat",
+    "adirondack",
+)
+
+
+def _is_outdoor_text(text: str) -> bool:
+    low = (text or "").lower()
+    return any(kw in low for kw in OUTDOOR_KEYWORDS)
 
 
 def _sanitize_plan(plan: GeminiProjectPlan) -> GeminiProjectPlan:
@@ -236,6 +266,7 @@ def _sanitize_plan(plan: GeminiProjectPlan) -> GeminiProjectPlan:
     return GeminiProjectPlan(
         title=plan.title.strip() or "Nouveau projet bois",
         geometry_audit=plan.geometry_audit.strip(),
+        hardware_audit=plan.hardware_audit.strip(),
         summary_notes=plan.summary_notes.strip(),
         target_w_mm=max(50.0, round(float(plan.target_w_mm), 1)),
         target_d_mm=max(50.0, round(float(plan.target_d_mm), 1)),
@@ -317,6 +348,15 @@ Liste des pièces de la version précédente (à corriger, compléter et réalig
 Reconstruis un plan 100% complet, symétrique et géométriquement exact répondant à toutes ces remarques.
 """
 
+    outdoor_detected = _is_outdoor_text(description) or _is_outdoor_text(
+        refinement_feedback or ""
+    )
+    env_hint = (
+        "ENVIRONNEMENT DÉTECTÉ : EXTÉRIEUR / HUMIDE → Visserie INOX A2/A4, colle bois extérieure D4 (ou PU) et saturateur / huile anti-UV OBLIGATOIRES."
+        if outdoor_detected
+        else "ENVIRONNEMENT DÉTECTÉ : INTÉRIEUR → Visserie bois adaptée aux épaisseurs, colle bois D2/D3, huile dure ou vernis intérieur."
+    )
+
     user_prompt = f"""Conçois le plan complet de fabrication pour le projet suivant :
 
 DESCRIPTION DU MEUBLE :
@@ -326,11 +366,12 @@ DIMENSIONS CIBLES :
 {dims_str}
 
 {material_str}
+{env_hint}
 Réutiliser le stock de chutes en priorité : {"OUI" if use_stock else "NON"}
 Limiter strictement aux outils possédés : {"OUI" if strict_tools else "NON"}
 {"Une photo d'inspiration est jointe : reproduis fidèlement TOUS les éléments visibles (piètement complet, traverses, toutes les lattes d'assise et de dossier, accoudoirs si visibles, proportions) en respectant les dimensions cibles et mes outils." if image_bytes else ""}
 {refinement_block}
-Retourne UNIQUEMENT l'objet JSON conforme au schéma demandé, avec `geometry_audit` détaillé puis la liste complète et symétrique de toutes les `parts`."""
+Retourne UNIQUEMENT l'objet JSON conforme au schéma demandé, avec `geometry_audit` détaillé, `hardware_audit` chiffré jonction par jonction, puis la liste complète et symétrique de toutes les `parts` et de la quincaillerie `hardware`."""
 
     contents: list[Any] = [user_prompt]
     if image_bytes and image_mime_type:

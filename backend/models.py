@@ -196,12 +196,22 @@ class GeminiProjectPlan(BaseModel):
             "3) les angles et coordonnées clés (sol Y=0, hauteur d'assise/plateau, inclinaisons)."
         ),
     )
+    hardware_audit: str = Field(
+        ...,
+        description=(
+            "Calcul détaillé de toute la quincaillerie : "
+            "1) usage intérieur ou extérieur/humide (si extérieur -> Inox A2/A4 + colle D4 + saturateur obligatoires), "
+            "2) comptage exact par jonction (ex: nb lattes × 2 côtés × 2 vis + 15% de marge), "
+            "3) choix précis du diamètre et de la longueur des vis/boulons selon les épaisseurs réelles en mm, "
+            "4) abrasifs et quantité de finition estimée selon la surface totale en m²."
+        ),
+    )
     summary_notes: str = Field(..., description="Résumé technique : choix des assemblages, astuces de réutilisation des chutes et finition conseillée.")
     target_w_mm: float = Field(..., description="Largeur hors-tout finale du meuble en mm.")
     target_d_mm: float = Field(..., description="Profondeur hors-tout finale du meuble en mm.")
     target_h_mm: float = Field(..., description="Hauteur hors-tout finale du meuble en mm.")
     parts: list[GeminiPart] = Field(..., description="Liste complète de chaque pièce individuelle en bois avec coordonnées 3D précises.")
-    hardware: list[GeminiHardware] = Field(..., description="Liste de la quincaillerie et des produits de finition nécessaires.")
+    hardware: list[GeminiHardware] = Field(..., description="Liste complète et chiffrée de la quincaillerie, visserie, colle, abrasifs et finition nécessaires.")
     steps: list[GeminiStep] = Field(..., description="Étapes de fabrication ordonnées du débit jusqu'à la finition.")
 
 
@@ -315,6 +325,14 @@ class UnplacedPart(BaseModel):
     reason: str
 
 
+class FinishEstimate(BaseModel):
+    total_wood_area_m2: float
+    recommended_finish_liters: float
+    recommended_sanding_sheets: int
+    is_outdoor: bool
+    environment_note: str
+
+
 class CutPlanResponse(BaseModel):
     project_id: int
     kerf_mm: float
@@ -326,3 +344,4 @@ class CutPlanResponse(BaseModel):
     reused_stock: list[ReusedStockItem]
     boards_to_buy: list[PurchaseItem]
     unplaced_parts: list[UnplacedPart] = Field(default_factory=list)
+    finish_estimate: FinishEstimate
