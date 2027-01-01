@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#1E1915"/>
+  <rect x="28" y="28" width="456" height="456" rx="88" stroke="#E4D7C3" stroke-opacity="0.16" stroke-width="4"/>
+  <!-- Architectural dovetail / mortise joinery mark -->
+  <path d="M118 358L198 134H250L314 358H264L249 302H186L169 358H118ZM200 256H236L219 194L200 256Z" fill="#F7F3EC"/>
+  <path d="M294 134H344L394 358H344L294 134Z" fill="#C85228"/>
+  <rect x="118" y="382" width="276" height="16" rx="8" fill="#C5862B"/>
+</svg>
