@@ -4,7 +4,7 @@ services:
       context: ./backend
     container_name: atelierwood-backend
     ports:
-      - "8000:8000"
+      - "${BACKEND_PORT:-17480}:8000"
     env_file:
       - .env
     volumes:
@@ -15,12 +15,12 @@ services:
     build:
       context: ./frontend
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:17480}
     container_name: atelierwood-frontend
     ports:
-      - "3000:3000"
+      - "${FRONTEND_PORT:-17430}:3000"
     environment:
-      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:17480}
     depends_on:
       - backend
     restart: unless-stopped

@@ -194,7 +194,7 @@ export interface CutPlanResponse {
 }
 
 export const API_BASE_URL = (
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:17480"
 ).replace(/\/$/, "");
 
 export function resolveUploadUrl(path: string | null | undefined): string | null {

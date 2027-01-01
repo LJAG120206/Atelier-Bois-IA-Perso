@@ -58,8 +58,8 @@ Elle transforme une idée (description texte + dimensions en mm + photo d'inspir
    docker compose up --build -d
    ```
 3. Ouvrez l'application :
-   - **Frontend PWA** : [http://localhost:3000](http://localhost:3000)
-   - **Backend FastAPI (Swagger)** : [http://localhost:8000/docs](http://localhost:8000/docs)
+   - **Frontend PWA** : [http://localhost:17430](http://localhost:17430)
+   - **Backend FastAPI (Swagger)** : [http://localhost:17480/docs](http://localhost:17480/docs)
 
 Les données (`atelierwood.db` et les photos uploadées) sont persistées dans `./data/`.
 
@@ -77,8 +77,10 @@ cp .env.example .env
 nano .env
 # Renseignez :
 #   GEMINI_API_KEY=...
-#   NEXT_PUBLIC_API_URL=http://<IP_OU_DOMAINE_VPS>:8000
-#   CORS_ORIGINS=http://<IP_OU_DOMAINE_VPS>:3000,http://localhost:3000
+#   FRONTEND_PORT=17430
+#   BACKEND_PORT=17480
+#   NEXT_PUBLIC_API_URL=http://<IP_OU_DOMAINE_VPS>:17480
+#   CORS_ORIGINS=http://<IP_OU_DOMAINE_VPS>:17430,http://localhost:17430
 
 # 3. Construire et démarrer en arrière-plan
 docker compose up --build -d
@@ -87,4 +89,4 @@ docker compose up --build -d
 docker compose logs -f
 ```
 
-> **Astuce PWA mobile** : pour installer AtelierWood comme application sur l'écran d'accueil iOS/Android, exposez-la en HTTPS via un reverse proxy (Caddy ou Nginx + Let's Encrypt) pointant vers les ports `3000` (app) et `8000` (API).
+> **Astuce PWA mobile** : pour installer AtelierWood comme application sur l'écran d'accueil iOS/Android, exposez-la en HTTPS via un reverse proxy (Caddy ou Nginx + Let's Encrypt) pointant vers les ports `17430` (app) et `17480` (API).
