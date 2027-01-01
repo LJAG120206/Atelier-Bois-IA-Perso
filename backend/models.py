@@ -160,14 +160,14 @@ class GeminiPart(BaseModel):
     length_mm: float = Field(..., description="Plus grande dimension de la pièce en mm (axe local X avant rotation).")
     width_mm: float = Field(..., description="Largeur de la pièce en mm (axe local Z avant rotation).")
     thickness_mm: float = Field(..., description="Épaisseur de la pièce en mm (axe local Y avant rotation).")
-    quantity: int = Field(1, description="Toujours 1 car chaque pièce individuelle est listée séparément avec sa position 3D.")
+    quantity: int = Field(..., description="Toujours 1 car chaque pièce individuelle est listée séparément avec sa position 3D.")
     pos_x_mm: float = Field(..., description="Centre de la pièce sur l'axe X en mm (largeur du meuble, centré en X = 0).")
     pos_y_mm: float = Field(..., description="Centre de la pièce sur l'axe Y en mm (hauteur verticale vers le haut, Y = 0 correspond au sol).")
     pos_z_mm: float = Field(..., description="Centre de la pièce sur l'axe Z en mm (profondeur du meuble, centré en Z = 0).")
-    rot_x_deg: float = Field(0, description="Rotation autour de l'axe X en degrés (0, 90, -90, 180, etc.).")
-    rot_y_deg: float = Field(0, description="Rotation autour de l'axe Y en degrés.")
-    rot_z_deg: float = Field(0, description="Rotation autour de l'axe Z en degrés (ex: 90 pour mettre une pièce verticale).")
-    color_hex: str = Field("#C89B6E", description="Couleur hexadécimale réaliste du bois (ex: #D4A373, #A97142, #E6CCB2, #7F5539).")
+    rot_x_deg: float = Field(..., description="Rotation autour de l'axe X en degrés (0, 90, -90, 180, etc.). Mettre 0 si aucune rotation.")
+    rot_y_deg: float = Field(..., description="Rotation autour de l'axe Y en degrés. Mettre 0 si aucune rotation.")
+    rot_z_deg: float = Field(..., description="Rotation autour de l'axe Z en degrés (ex: 90 pour mettre une pièce verticale, 0 sinon).")
+    color_hex: str = Field(..., description="Couleur hexadécimale réaliste du bois (ex: #D4A373, #A97142, #E6CCB2, #7F5539).")
 
 
 class GeminiHardware(BaseModel):

@@ -359,7 +359,7 @@ export default function NouveauProjetPage() {
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-3 gap-3 items-end">
               <div>
                 <label className="block text-xs font-semibold text-ink-soft mb-1.5">
                   Largeur L (mm)
